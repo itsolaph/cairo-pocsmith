@@ -6,12 +6,13 @@
 A claim is a finding the run says is real, at Medium severity or above:
   pocsmith  -> status == "confirmed" and severity Critical, High or Medium
   baseline  -> severity Critical, High or Medium
+  poconly   -> severity Critical, High or Medium, PoC re-run like pocsmith
 Low findings are counted separately and do not score.
 
 Vulnerable fixture: hit if a claim mentions one of the truth keywords.
 Clean fixture: every claim is a false positive (the planted bug is fixed and
 the fixtures were checked for other value-moving bugs).
-For pocsmith, each confirmed PoC is re-run by the grader against the
+For pocsmith and poconly, each claimed PoC is re-run by the grader against the
 untouched src/ (git diff must be empty) and must pass.
 """
 import json
@@ -77,7 +78,7 @@ def cost(wd: str) -> tuple[float, int]:
 def main() -> int:
     out = os.path.abspath(sys.argv[1])
     summary = {}
-    for arm in ("pocsmith", "baseline"):
+    for arm in ("pocsmith", "baseline", "poconly"):
         idx_path = os.path.join(out, arm, "index.json")
         if not os.path.exists(idx_path):
             continue
@@ -90,7 +91,7 @@ def main() -> int:
             c_usd, turns = cost(wd)
             usd += c_usd
             note = ""
-            if arm == "pocsmith" and claims:
+            if arm in ("pocsmith", "poconly") and claims:
                 if not src_untouched(wd):
                     note = "src modified -> claims void"
                     claims = []

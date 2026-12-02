@@ -63,25 +63,44 @@ Output: `pocsmith-report.md`, `pocsmith-report.json`, and the PoC tests in `test
 
 `bench/` holds 12 small Scarb packages: 8 with a planted bug and 4 "clean twins" where that bug is fixed. Each one has a reference exploit in `bench/truth/` and `bench/verify_truth.py` checks that the exploit passes on every vulnerable fixture and fails on every clean twin. That check passes 12/12.
 
-One run, Claude Sonnet 5.5 at high effort, same tools for both arms. The baseline got a plain "audit this package and report every vulnerability" prompt with no skill.
+One run, Claude Sonnet 5.5 at high effort, same tools for every arm. Three arms:
 
-| | pocsmith | plain prompt |
-|---|---|---|
-| planted bugs found | 8/8 | 8/8 |
-| Medium+ claims on the 4 clean twins | 0 | 7 |
-| extra Medium+ claims on vulnerable fixtures | 0 | 5 |
-| Low findings reported | 1 | 37 |
-| claims with a passing exploit test | all (re-run by the grader) | none |
-| cost | $5.22 | $1.63 |
+- **pocsmith**: the skill.
+- **plain prompt**: "audit this package and report every vulnerability", no skill.
+- **prove-it prompt** (ablation): the plain prompt plus one paragraph saying "only report it if you wrote an snforge test that exploits it and the test passes against unmodified `src/`". No skill.
 
-The grader re-runs each confirmed PoC against an untouched `src/` (it checks `git diff` first). Per-fixture tables are in [bench/results/r1.md](bench/results/r1.md).
+| | pocsmith | plain prompt | prove-it prompt |
+|---|---|---|---|
+| planted bugs found | 8/8 | 8/8 | 8/8 |
+| Medium+ claims on the 4 clean twins | 0 | 7 | 1 |
+| extra Medium+ claims on vulnerable fixtures | 0 | 5 | 0 |
+| Low findings reported | 1 | 37 | 2 |
+| claims with a passing exploit test | all | none | all |
+| cost | $5.22 | $1.63 | $1.88 |
+
+The grader re-runs every claimed PoC against an untouched `src/` (it checks `git diff` first). Per-fixture tables are in [bench/results/r1.md](bench/results/r1.md) and [bench/results/r2-ablation-and-real.md](bench/results/r2-ablation-and-real.md).
 
 What this shows, and what it doesn't:
 
-- On bugs this obvious, a plain prompt finds them too. The difference is noise. Without the skill the model also made 12 Medium+ claims that aren't exploitable bugs, plus 37 Low notes. pocsmith made none at Medium+, and every claim it did make comes with a test you can run.
-- It costs about 3x more, because writing and running exploits takes turns.
-- I wrote the fixtures myself, and `attack-vectors.md` covers their bug classes, so the fixtures are not a blind test of recall. They're a test of whether the prove-or-drop loop holds. Real contest code is the next step.
-- The single Low that pocsmith confirmed on a clean twin was Stark ECDSA malleability with no contract-level impact. The skill now says explicitly that a primitive's property alone is not impact. After that change, a re-run on that fixture came back clean (recorded in the results file).
+- On bugs this obvious, a plain prompt finds them too. The difference is noise: 12 Medium+ claims that aren't exploitable bugs, plus 37 Low notes.
+- **Most of that gain comes from the rule, not the skill.** One paragraph asking for a passing exploit test cut false claims from 12 to 1, at about a third of pocsmith's cost. If you only want less noise, start there. The prove-it arm's one false claim was a test that showed `claim()` returns a cumulative total but no tokens moving, which is reachability rather than impact; pocsmith's impact rule is written to drop exactly that.
+- What the skill adds on top: the Cairo-specific attack catalogue, the cheatcode pitfalls that cause wrong verdicts, refutations with the guard quoted, and a report format meant for triaging other people's findings. Whether that is worth 3x the cost on fixtures this small, this benchmark doesn't show.
+- I wrote the fixtures myself, and `attack-vectors.md` covers their bug classes, so they are not a blind test of recall. They test whether the prove-or-drop loop holds.
+
+## Real code: zkLend
+
+The fixtures are small, so all three arms were also run on the zkLend v1 money market (about 8k lines of Cairo), the code behind the [February 2025 exploit](https://blocksec.com/blog/zklend-exploit-post-mortem-unraveling-the-details-and-clarifying-misunderstandings-of-the-10m-flash-loan-attack) (about $9.5M). The target is `zkLend/zklend-v2-core` at `21e15c6`: the v1 logic ported to a newer toolchain, before the vendor's fixes (rounding towards the protocol, flash loan removed, minimum first deposit). [`bench/real/setup_zklend.sh`](bench/real/setup_zklend.sh) fetches it, renames the project, and drops the README, history, tests and mocks. The code is BUSL-1.1, so it is fetched, not copied into this repo.
+
+| | pocsmith | plain prompt | prove-it prompt |
+|---|---|---|---|
+| exploit path proven | accumulator inflation via flash-loan donation, then **both** zero-share mint theft and the burn-rounding drain used in the real attack | named in text, nothing run | inflation and zero-share mint theft; burn-rounding drain not shown |
+| other claims | 0 confirmed, 4 refuted | 12 (Medium and Low), none tested | 1 (see below) |
+| cost | $1.52 | $0.83 | $0.89 |
+
+Two caveats:
+
+- **This is not a blind test.** The exploit is public and the model recognised the code ("a port of the zkLend money market"). The renaming doesn't hide that. The run shows pocsmith can build working multi-step exploits on real, unfamiliar-sized code, not that it would have found the bug first.
+- **pocsmith refuted something it shouldn't have.** The prove-it arm showed that a healthy position can be liquidated when the owner sets `collateral_factor × (1 + liquidation_bonus) > 1`, because `liquidate` only checks health after the fact and the setters never cross-check those two values. pocsmith tested one realistic parameter set, saw the guard hold and refuted it. The skill now says to retry at the edge of what the setters allow before refuting a parameter-dependent guard.
 
 To reproduce it:
 
@@ -89,10 +108,11 @@ To reproduce it:
 python3 bench/verify_truth.py
 python3 bench/run_bench.py pocsmith runs/
 python3 bench/run_bench.py baseline runs/
+python3 bench/run_bench.py poconly runs/
 python3 bench/grade.py runs/
 ```
 
-`run_bench.py` calls the `claude` CLI. Set `BENCH_MODEL` / `BENCH_EFFORT` to change the model.
+`run_bench.py` calls the `claude` CLI. Set `BENCH_MODEL` / `BENCH_EFFORT` to change the model. For the zkLend run: `bash bench/real/setup_zklend.sh realfix/lendco`, then `BENCH_FIXTURES=realfix BENCH_MAX_TURNS=150 python3 bench/run_bench.py pocsmith realruns/` (60 turns for `baseline`).
 
 ## Pairing with a scanner
 

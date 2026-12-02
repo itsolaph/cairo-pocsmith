@@ -70,6 +70,7 @@ For each hypothesis, highest severity first:
 4. Classify:
    - `PASS` and the ground rules hold: **CONFIRMED**.
    - `FAIL` on the contract's own guard (an `assert` in `src/` that stops the attack): **REFUTED**. Quote the guard, `file:line`.
+     If the guard only holds for some values of owner-set parameters (factors, bonuses, fees, limits), read the setters' validation and retry at the edge of what they allow before refuting. If the attack works there, report it as CONFIRMED with the parameter precondition stated, and set severity for a protocol that would plausibly choose those values.
    - `FAIL` or `BUILD_ERROR` caused by the test itself: fix the test (counts as a round).
    - Needs something snforge cannot model (an L1 contract, an off-chain signer service, a sequencer behaviour, mainnet state you were not given): **UNPROVEN**, with what would be needed.
 5. For every CONFIRMED finding, re-read the test once against the ground rules. A confirm that relied on a privileged cheat or a faked internal state is downgraded to UNPROVEN.

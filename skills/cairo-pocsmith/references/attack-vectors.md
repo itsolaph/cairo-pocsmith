@@ -13,13 +13,13 @@ Each entry: what goes wrong, where to look, and what a PoC has to show. Classes 
 
 **Narrowing casts.** `try_into().unwrap()` panics on overflow (a DoS vector if the value is user controlled and the panic blocks others); `into()` from a wider type does not compile. A `felt252 -> u128` with a default on failure (`unwrap_or(0)`) can turn a huge input into 0.
 
-**Division and rounding.** Integer division floors. `amount * fee / 10000` with small amounts rounds to zero; share maths that rounds in the user's favour drains the pool over many calls. felt252 division is field division (multiplication by the inverse), not integer division: `7 / 2` on felt252 is a huge number. Any `/` on felt252 in value maths is a finding by itself.
+**Division and rounding.** Integer division floors. `amount * fee / 10000` with small amounts rounds to zero; share maths that rounds in the user's favour drains the pool over many calls. felt252 has no `/` operator in Cairo 2 (`7 / 2` on felt252 does not compile). Division on felt252 goes through `core::felt252_div(a, b.try_into().unwrap())`, which is field division (multiplication by the inverse), not integer division: 7 divided by 2 gives a huge number. Field division is legitimate in hashing or curve maths; it is a finding when it computes amounts, shares or prices.
 
 ## 2. Access control and ABI exposure
 
 **Helper in the wrong impl.** Every function inside an `#[abi(embed_v0)]` impl, or marked `#[external(v0)]`, is callable by anyone. A "helper" like `credit`, `mint_internal`, `_update` placed in the embedded impl (and in the interface trait) is a public function without an auth check.
 
-- Look for: functions in the interface trait whose names or bodies suggest internal use; component `InternalImpl` embedded with `#[abi(embed_v0)]`.
+- Look for: functions in the interface trait whose names or bodies suggest internal use; a component impl declared `#[embeddable_as(...)]` that holds internal helpers and is embedded with `#[abi(embed_v0)]`.
 - Prove: call it from an unprivileged address and assert the state change.
 
 **Missing caller check.** `get_caller_address()` compared against a stored owner/admin. Check every state-changing function. Also check the compared value is the right one (owner vs pending owner, the right role).
@@ -79,7 +79,7 @@ Cairo has no fallback functions, but any call to an attacker-supplied contract (
 
 ## 7. Storage
 
-**Storage collisions in components.** Components share the contract's storage namespace. Two components (or a component and the contract) declaring a variable with the same name collide unless `#[substorage(v0)]` / `#[flat]` are used correctly. Look for manual `storage_base_address` arithmetic or `#[flat]` on components that define the same names.
+**Storage collisions in components.** `#[substorage(v0)]` places a component's storage variables in the contract's own flat namespace (address = `sn_keccak(name)`), so a component and the contract, or two components, that declare a variable with the same name share one slot. `#[flat]` on a storage node removes its path prefix and has the same effect. Look for same-named storage variables across embedded components, `#[flat]` nodes, and manual `storage_base_address` arithmetic.
 
 **Map key mistakes.** A `Map<(A, B), V>` read with the tuple in the wrong order, or a key that does not include the user (global instead of per-user), lets one user consume another's state.
 

@@ -45,7 +45,7 @@ Create `tests/pocsmith/` and a `tests/pocsmith.cairo` module file (or add `mod p
 
 Write `pocsmith/map.md` (outside `src/`) with:
 
-- Every contract, its constructor, and each **externally reachable** function: all functions in `#[abi(embed_v0)]` impls, `#[external(v0)]` functions, `#[abi(per_item)]` items, `#[l1_handler]`s, and embedded component impls (embedding a component's `InternalImpl` exposes it).
+- Every contract, its constructor, and each **externally reachable** function: all functions in `#[abi(embed_v0)]` impls, `#[external(v0)]` functions, `#[abi(per_item)]` items, `#[l1_handler]`s, and embedded component impls (any `#[embeddable_as]` impl embedded with `#[abi(embed_v0)]` is public, including one that holds internal helpers).
 - Who is supposed to call each one (anyone / owner / self / protocol / L1 bridge) and the check that enforces it, with `file:line`.
 - Storage variables that hold value or authority (balances, owner, keys, nonces, class hash).
 - Every outbound call (`Dispatcher`, `call_contract_syscall`, `library_call_syscall`, `send_message_to_l1_syscall`, `deploy_syscall`, `replace_class_syscall`) and whether its target, selector or class hash is user-controlled.
